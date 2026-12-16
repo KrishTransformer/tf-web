@@ -15,8 +15,9 @@ const Part3 = ({ formState, handleInputChange }) => {
   const [open, setOpen] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
   const currentBlob = generate3d?.data?.blob;
+  const isViewerLoading = generate3d?.isLoading || currentBlob === "generate3d";
   const isViewerUnavailable =
-    currentBlob?.includes?.("generate3d") === true ||
+    isViewerLoading ||
     currentBlob === "" ||
     currentBlob === undefined;
 
@@ -109,12 +110,9 @@ const Part3 = ({ formState, handleInputChange }) => {
           buttonMode="icon"
           buttonLabel="Open 3D viewer fullscreen"
           disablebtn={isViewerUnavailable}
-          showSpinner={
-            (currentBlob !== "" &&
-              currentBlob?.includes?.("generate3d") === true) || currentBlob === undefined
-          }
+          showSpinner={isViewerLoading || currentBlob === undefined}
         >
-          {generate3d?.isLoading ? (
+          {isViewerLoading ? (
             <CircularProgress
               size={32}
               style={{
@@ -136,7 +134,7 @@ const Part3 = ({ formState, handleInputChange }) => {
         isMaximized={isMaximized}
         onToggleMaximize={() => setIsMaximized(prev => !prev)}
       >
-        {open && generate3d?.isLoading ? (
+        {open && isViewerLoading ? (
           <CircularProgress
             size={32}
             style={{
