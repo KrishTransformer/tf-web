@@ -4,7 +4,7 @@ import Part1 from "./Part1";
 import Part2 from "./Part2";
 import Part3 from "./Part3";
 import axios from "axios";
-import { useSelector } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 import {
   selectCore,
   selectCalc,
@@ -16,9 +16,9 @@ import { useActions } from "../../app/use-Actions";
 import {
   addCalc,
   generate3DRequest,
-  load3DRequest,
-  generate3DCleared,
+  generate3DFullfiled,
 } from "../../actions/CalcActions";
+import { storageServiceConfig } from "../../api";
 import { deleteEntity } from "../../actions/EntityActions";
 import { fetchEntity, addEntity } from "../../actions/EntityActions";
 import { splitJsonObject } from "../../utils/StringUtils";
@@ -40,8 +40,10 @@ import "./FabricationTheme.css";
 //const socket = io('https://tf-cad-server.trafointel.com');
 const DRAWINGS_STATUS_QUERY = "offset=0&size=30&sortAttribute=createdAt&sortOrder=ASC";
 const DRAWINGS_STATUS_POLL_INTERVAL_MS = 5000;
+const MODEL_POLL_INTERVAL_MS = 15000;
 
 const Fabrication = () => {
+  const dispatch = useDispatch();
   const { id } = useParams();
   const [isDarkMode, setIsDarkMode] = useState(
     () => localStorage.getItem("appTheme") === "dark"
@@ -55,6 +57,8 @@ const Fabrication = () => {
   const { drawingsStatus } = useSelector(selectEntity);
   const { design } = useSelector(selectEntity);
   const designId = twoWindings.data?.designId;
+  const designRadiatorWidth =
+    twoWindings.data?.radiatorWidth || twoWindings.data?.tankAndOilFormulas?.radiatorWidth;
   const [formState, setFormState] = useState({
     ...fabrication?.data,
     restOfVariables: {
@@ -79,7 +83,7 @@ const Fabrication = () => {
     radiator: {
       ...fabrication?.data?.radiator,
       radiator_CC: twoWindings.data?.tankAndOilFormulas?.radiatorHeight,
-      radiator_W: twoWindings.data?.tankAndOilFormulas?.radiatorWidth,
+      radiator_W: designRadiatorWidth,
       radiator_Fin_Nos:
         twoWindings.data?.tankAndOilFormulas?.noOfFinsPerRadiator,
       radiator_Nos: twoWindings.data?.tankAndOilFormulas?.noOfRadiators,
@@ -182,6 +186,8 @@ const Fabrication = () => {
   console.log("allow3DButton2:", allow3DButton2);
   console.log("drawingsStatus?.data?.data?.length === 0:", drawingsStatus?.data?.data?.length === 0);
 
+  const radiatorWidth = Number(formState.radiator?.radiator_W) || designRadiatorWidth;
+
   const handleFabCalculate = () => {
     setAllow3DButton1(true);
     console.log(" fabrication calc clicked");
@@ -213,7 +219,7 @@ const Fabrication = () => {
         tank_Bot_Thick: twoWindings.data?.tank?.tankBottomThickness,
         tank_Flg_Thick: twoWindings.data?.tank?.frameThickness,
         radiator_CC: twoWindings.data?.tankAndOilFormulas?.radiatorHeight,
-        radiator_W: twoWindings.data?.tankAndOilFormulas?.radiatorWidth,
+        radiator_W: radiatorWidth,
         radiator_Fin_Nos:
           twoWindings.data?.tankAndOilFormulas?.noOfFinsPerRadiator,
         radiator_Nos: twoWindings.data?.tankAndOilFormulas?.noOfRadiators,
@@ -343,8 +349,6 @@ const Fabrication = () => {
     addEntity,
     deleteEntity,
     generate3DRequest,
-    generate3DCleared,
-    load3DRequest,
   });
 
   useEffect(() => {
@@ -372,21 +376,9 @@ const Fabrication = () => {
       handleFabCalculate();
     }
     fetchData();
-    if (!generate3d?.data?.blob) {
-      fetch3DDiagram();
-    }
 
     return () => { };
   }, []);
-
-  const fetch3DDiagram = () => {
-    if (!designId) {
-      return;
-    }
-    //  designId = "500k-72270";
-    console.log("fetch3DDiagram is called");
-    actions.load3DRequest(designId, "generate3d");
-  };
 
   const fetchData = () => {
     let filterPayload = { designId: [designId] };
@@ -476,7 +468,6 @@ const Fabrication = () => {
   const handleGenerate3D = () => {
     setAllow3DButton1(false);
     setAllow3DButton2(false);
-    setHasFetched3D(false);
     let payload = {};
     Object.entries(formState).forEach(([key, value]) => {
       payload = {
@@ -484,6 +475,7 @@ const Fabrication = () => {
         ...value,
       };
     });
+    payload.radiator_W = radiatorWidth;
     let params = {};
     params.fileName = formState?.restOfVariables?.designId;
     params.skipBatRun = "no";
@@ -576,30 +568,52 @@ const Fabrication = () => {
 
   console.log("isGenerate3DDisabled:", isGenerate3DDisabled);
 
-  const [hasFetched3D, setHasFetched3D] = useState(false);
-  console.log("hasFetched3D:", hasFetched3D);
-
   const lastMessage = latestStep?.message?.includes("Process finished!");
   const hasFailedStep = latestStep?.status === "Failed";
-  const is3DGenerationPending =
-    generate3d?.isLoading ||
-    generate3d?.data?.blob?.includes?.("generate3d") === true;
+  const isGenerationRequested = generate3d?.data?.blob === "generate3d";
+  const is3DGenerationPending = generate3d?.isLoading || isGenerationRequested;
+  const modelUrl = designId ? `${storageServiceConfig.API_URL}/models/${designId}.glb` : "";
+  const isModelReady = Boolean(modelUrl && generate3d?.data?.blob?.split("?")[0] === modelUrl);
+  const shouldPollModel = isGenerationRequested || Boolean(latestStep && !lastMessage && !hasFailedStep);
 
   useEffect(() => {
-    setHasFetched3D(false);
-  }, [twoWindings?.data?.designId]);
-
-  useEffect(() => {
-    //setHasFetched3D((prev) => canGenerate3D ? false : prev);
-    if (hasFetched3D === false) {
-      console.log("hasFetched3D is", hasFetched3D);
-      if (lastMessage && designId) {
-        console.log("Last message");
-        actions.load3DRequest(designId, "generate3d");
-        setHasFetched3D(true);
-      }
+    if (!modelUrl || isModelReady || generate3d?.isLoading) {
+      return undefined;
     }
-  }, [stepsData, hasFetched3D, lastMessage, designId]);
+
+    const controller = new AbortController();
+    let retryTimer;
+
+    const checkModel = async () => {
+      try {
+        const response = await fetch(modelUrl, {
+          method: "HEAD",
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        // The app's HTML fallback can also respond with HTTP 200.
+        if (response.status === 200 && !response.headers.get("content-type")?.includes("text/html")) {
+          if (!controller.signal.aborted) {
+            const viewerUrl = isGenerationRequested ? `${modelUrl}?v=${Date.now()}` : modelUrl;
+            dispatch(generate3DFullfiled(viewerUrl));
+          }
+          return;
+        }
+      } catch {
+        // A temporary network failure should use the same retry interval.
+      }
+
+      if (!controller.signal.aborted && shouldPollModel) {
+        retryTimer = window.setTimeout(checkModel, MODEL_POLL_INTERVAL_MS);
+      }
+    };
+
+    checkModel();
+    return () => {
+      controller.abort();
+      window.clearTimeout(retryTimer);
+    };
+  }, [dispatch, modelUrl, isModelReady, generate3d?.isLoading, isGenerationRequested, shouldPollModel]);
 
   useEffect(() => {
     if (

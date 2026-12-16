@@ -131,7 +131,7 @@ const Part1 = ({ formState, handleInputChange, twoWindings }) => {
             label="Rad. Width:"
             type="text"
             value={formState.radiator.radiator_W}
-            onChange={(e) => handleInputChange("radiator_W_NOEDIT", e.target.value)}
+            onChange={(e) => handleInputChange("radiator.radiator_W", e.target.value.replace(/\D/g, ""))}
           />
         </FlexContainer>
         <FlexContainer>

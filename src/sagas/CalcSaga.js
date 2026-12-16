@@ -49,6 +49,9 @@ export function* addCalcData({ jsonBody, calcName, bodyType, id, metadata }) {
     if (response && response.data) {
       if (calcName.includes("2windings")) {
         let twoWindingsDataPayload = retainCoreDimensionInputs(response.data, jsonBody);
+        if (jsonBody.radiatorWidth != null && jsonBody.radiatorWidth !== "") {
+          twoWindingsDataPayload = { ...twoWindingsDataPayload, radiatorWidth: jsonBody.radiatorWidth };
+        }
         const metadataDesignId = buildTwoWindingDesignId(response.data.kVA);
 
         let twoWindingsMetadataPayload = {}
@@ -118,6 +121,7 @@ export function* addCalcData({ jsonBody, calcName, bodyType, id, metadata }) {
         );
         const persistedPayload = {
           ...mappedResponse,
+          radiatorWidth: jsonBody?.radiatorWidth ?? mappedResponse.radiatorWidth,
           designId,
           designType: "multi",
         };

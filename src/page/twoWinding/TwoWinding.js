@@ -194,17 +194,31 @@ const TwoWinding = () => {
     if (fieldPath === "dryType") {
       setFormState((prevState) => {
         const isDryTypeSelected = value === true || value === "true";
+        const wasDryType = prevState.dryType === true || prevState.dryType === "true";
         const selectedDryTempClass = prevState.dryTempClass || "CLASS_B";
+        const nextState = { ...prevState, dryType: value };
 
-        return {
-          ...prevState,
-          dryType: value,
-          ...(isDryTypeSelected && {
-            dryTempClass: selectedDryTempClass,
-            windingTemp:
-              DRY_TYPE_WINDING_TEMPERATURES[selectedDryTempClass] || prevState.windingTemp,
-          }),
-        };
+        if (isDryTypeSelected !== wasDryType) {
+          for (const key of ["coilDimensions", "rectCoilDimensions"]) {
+            if (prevState[key]) {
+              nextState[key] = {
+                ...prevState[key],
+                coreGap: null,
+                lvhvgap: null,
+                hvhvgap: null,
+                lVHVGap: null,
+                hVHVGap: null,
+              };
+            }
+          }
+        }
+
+        if (isDryTypeSelected) {
+          nextState.dryTempClass = selectedDryTempClass;
+          nextState.windingTemp =
+            DRY_TYPE_WINDING_TEMPERATURES[selectedDryTempClass] || prevState.windingTemp;
+        }
+        return nextState;
       });
       return;
     }

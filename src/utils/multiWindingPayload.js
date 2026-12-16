@@ -426,6 +426,7 @@ export const buildMultiWindingPayload = (
     windingTemp: toNumberOrNull(formState.windingTemp),
     topOilTemp: toNumberOrNull(formState.topOilTemp),
     eRadiatorType: asNullable(formState.eRadiatorType),
+    radiatorWidth: toIntegerOrNull(formState.radiatorWidth),
     isOLTC: toBooleanOrNull(formState.isOLTC),
     lowVoltage: toIntegerOrNull(
       pickFirst(formState.primaryVoltage, formState.lowVoltage)
