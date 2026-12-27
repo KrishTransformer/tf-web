@@ -72,28 +72,54 @@ body.app-dark-mode .files-page {
   color: var(--files-page-text);
 }
 
-.files-page .files-card-soft {
+.files-page .files-detail-tabs {
+  min-height: 38px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--files-border);
+}
+
+.files-detail-tabs .MuiTab-root {
+  min-height: 38px;
+  min-width: 0;
+  padding: 8px clamp(14px, 3vw, 32px);
+  font-weight: 600;
+  color: var(--files-page-muted);
+}
+
+.files-detail-tabs .MuiTab-root.Mui-selected {
+  color: var(--files-icon-accent);
+  background: var(--files-surface-muted);
+}
+
+.files-detail-tabs .MuiTabs-indicator {
+  background: var(--files-icon-accent);
+}
+
+.files-page .gtp-table .MuiTableCell-root {
+  padding: 5px 10px;
+  color: var(--files-page-text);
+  border-color: var(--files-border);
+  font: 13px/19px "Segoe UI", sans-serif;
+  white-space: pre-line;
+  vertical-align: top;
+}
+
+.files-page .gtp-table thead th {
   background: var(--files-surface-soft);
+  font-weight: 600;
 }
 
-.files-page .files-search-input {
-  width: 100%;
-  background: var(--app-input-bg);
-  color: var(--app-input-text);
-  border: 1px solid var(--app-input-border);
-  border-radius: 8px;
-}
-
-.files-page .files-search-input::placeholder {
+.files-page .gtp-table td:first-child {
+  width: 40px;
   color: var(--files-page-muted);
 }
 
-.files-page .files-search-container .search-icon {
-  color: var(--files-page-muted);
+.files-page .gtp-table td:last-child {
+  width: 36%;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
-.files-page .files-accordion-title,
-.files-page .files-accordion-toggle,
 .files-page .files-edit-trigger,
 .files-page label,
 .files-page span,
@@ -104,4 +130,125 @@ body.app-dark-mode .files-page {
 
 .files-page .files-download-list > * + * {
   margin-top: 12px;
+}
+
+.files-page .lom-table {
+  min-width: 620px;
+  font-variant-numeric: tabular-nums;
+}
+
+.lom-table .MuiTableCell-root {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--files-border);
+  color: var(--files-page-text);
+  font: 13px/18px "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.lom-table thead th.MuiTableCell-root {
+  padding-block: 6px;
+  background: var(--files-surface-soft);
+  color: var(--files-page-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.lom-table .lom-heading th {
+  background: var(--files-accent-row);
+  font-weight: 650;
+  padding: 5px 10px;
+}
+
+.lom-table .lom-heading:not(:first-child) th {
+  border-top: 6px solid var(--files-surface);
+}
+
+.lom-table .lom-item:hover {
+  background: var(--files-surface-muted);
+}
+
+.lom-table .lom-item td:first-child {
+  width: 32px;
+  color: var(--files-page-muted);
+}
+
+.lom-table .lom-item td:nth-child(2),
+.lom-table .lom-item td:nth-child(3) {
+  overflow-wrap: anywhere;
+  min-width: 110px;
+}
+
+.lom-table .lom-item td:nth-child(3) {
+  color: var(--files-page-muted);
+}
+
+.lom-table .MuiTableCell-alignRight,
+.lom-table .lom-actions {
+  white-space: nowrap;
+}
+
+.lom-table .lom-item td:last-child {
+  width: 28px;
+  padding: 0 3px;
+}
+
+.lom-table .lom-subtotal td {
+  background: var(--files-surface-muted);
+  padding-block: 2px;
+  height: 25px;
+  font-weight: 600;
+}
+
+.lom-table .lom-total td {
+  padding-block: 7px;
+  background: var(--files-accent-row);
+  font-size: 14px;
+  font-weight: 700;
+  border-bottom: 0;
+}
+
+.lom-table .MuiButton-root,
+.lom-table .lom-rate,
+.lom-table .lom-delete {
+  min-width: 0;
+  padding: 0 5px;
+  color: var(--files-icon-accent);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  font: inherit;
+  text-transform: none;
+}
+
+.lom-table .MuiButton-root {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.lom-table .lom-rate {
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.lom-table .lom-rate:hover {
+  text-decoration: underline;
+}
+
+.lom-table .lom-delete {
+  color: var(--files-page-muted);
+  line-height: 24px;
+}
+
+.lom-table .lom-delete:hover,
+.lom-table .MuiButton-root:hover {
+  background: var(--files-accent-row);
+  color: var(--files-page-text);
+}
+
+.lom-table .MuiOutlinedInput-input {
+  padding: 5px 6px;
+  font-size: 13px;
+  min-width: 44px;
 }

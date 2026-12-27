@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { CheckedTable, CustomModal, Layout, SearchInput } from "../../components";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useOutletContext } from "react-router-dom";
 import { useActions } from "../../app/use-Actions";
 import { fetchEntity, fetchSearchEntity } from "../../actions/EntityActions";
 import { clearCalc, generate3DCleared } from "../../actions/CalcActions";
@@ -26,6 +26,7 @@ import "./Home.css";
 
 const Home = () => {
   const navigate = useNavigate();
+  const { admin, multiWindingAllowed, maxVoltage, unlimitedVoltage } = useOutletContext() || {};
   const [searchQuery, setSearchQuery] = useState("");
   const size = 20;
   const [currentPage, setCurrentPage] = useState(1);
@@ -38,7 +39,7 @@ const Home = () => {
   const [isDarkMode, setIsDarkMode] = useState(() => {
     return localStorage.getItem("appTheme") === "dark";
   });
-  const showMultiWdgOption = true;
+  const showMultiWdgOption = Boolean(multiWindingAllowed);
   const profileMenuRef = useRef(null);
   const settingsMenuRef = useRef(null);
 
@@ -122,7 +123,7 @@ const Home = () => {
       URL.revokeObjectURL(generate3d?.data?.blob);
       actions.generate3DCleared();
     }
-  }, [currentPage, sortOption, selectedDesignType]);
+  }, [currentPage, sortOption, selectedDesignType, maxVoltage, unlimitedVoltage, multiWindingAllowed]);
 
   useEffect(() => {
     if (totalPages === 0 && currentPage !== 1) {
@@ -332,7 +333,7 @@ const Home = () => {
   const designFilterOptions = [
     { value: "all", label: "All designs" },
     { value: "two", label: "2Wdg" },
-    { value: "multi", label: "MWdg" },
+    ...(showMultiWdgOption ? [{ value: "multi", label: "MWdg" }] : []),
   ];
   const selectedDesignTypeLabel = designFilterOptions.find(
     (option) => option.value === selectedDesignType
@@ -352,6 +353,9 @@ const Home = () => {
                 <button
                   type="button"
                   className="home-settings-btn"
+                  aria-label="Settings"
+                  title="Settings"
+                  aria-expanded={isSettingsOpen}
                   onClick={() => setIsSettingsOpen((prev) => !prev)}
                 >
                   <IoSettingsOutline className="home-settings-icon" />
@@ -376,6 +380,15 @@ const Home = () => {
                     >
                       Update Rates
                     </button>
+                    {admin && (
+                      <button
+                        type="button"
+                        className="home-settings-item"
+                        onClick={() => navigate("/signUp")}
+                      >
+                        Manage Subscriptions
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

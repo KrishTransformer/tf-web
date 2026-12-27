@@ -6,10 +6,11 @@ import { IoMdPerson, IoIosInformationCircleOutline } from "react-icons/io";
 import { LuFileText } from "react-icons/lu";
 import { TbLayoutNavbar } from "react-icons/tb";
 import { HiOutlineCube } from "react-icons/hi2";
-import { NavLink, useHistory, useLocation } from "react-router-dom";
+import { NavLink, useOutletContext, useLocation } from "react-router-dom";
 
 const SideBarThin = ({ id }) => {
   const location = useLocation();
+  const { multiWindingAllowed } = useOutletContext() || {};
   const isTwoWindingRoute = location.pathname.startsWith("/2windings");
   const isMultiWindingRoute = location.pathname.startsWith("/multiwindings");
   const isNewDesign = id === "new";
@@ -32,7 +33,7 @@ const SideBarThin = ({ id }) => {
         : "two";
 
   const showTwoWindingLink = currentDesignType === "two";
-  const showMultiWindingLink = currentDesignType === "multi";
+  const showMultiWindingLink = multiWindingAllowed && currentDesignType === "multi";
 
   const rememberDesignType = (designType) => {
     sessionStorage.setItem("newDesignType", designType);

@@ -23,7 +23,8 @@ import { useSelector } from "react-redux";
 import { selectCalc } from "../../selectors/CalcSelector";
 import { selectEntity } from "../../selectors/EntitySelector";
 import { initialState } from "./../../reducers/CalcReducer";
-import { useParams } from "react-router-dom";
+import { voltageError } from "../../utils/designAccess";
+import { useParams, useOutletContext } from "react-router-dom";
 import "./TwoWindingTheme.css";
 
 const DRY_TYPE_WINDING_TEMPERATURES = {
@@ -38,6 +39,7 @@ const TwoWinding = () => {
   const { twoWindings } = useSelector(selectCalc);
   console.log("twoWindings?.data?.lockedAttributes:", twoWindings?.data?.lockedAttributes);
   const [formState, setFormState] = useState(twoWindings?.data);
+  const access = useOutletContext();
   const { design } = useSelector(selectEntity);
   const [lockedAttributes, setLockedAttributes] = useState({});
   const [commentText, setCommentText] = useState("");
@@ -758,6 +760,15 @@ const TwoWinding = () => {
   console.log("formstate in 2wdg page", formState)
 
   const handleCalculate = () => {
+    const lvError = voltageError(formState.lowVoltage, access);
+    const hvError = voltageError(formState.highVoltage, access);
+    if (lvError || hvError) {
+      const message = lvError && lvError === hvError
+        ? lvError
+        : [lvError && `LV: ${lvError}`, hvError && `HV: ${hvError}`].filter(Boolean).join("\n");
+      window.alert(message);
+      return;
+    }
     let dataToSubmit = JSON.parse(JSON.stringify(formState));
     console.log("dataToSubmit:", dataToSubmit);
 

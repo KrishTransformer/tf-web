@@ -5,7 +5,7 @@ import { useActions } from "../../app/use-Actions";
 import Home from "./Home";
 
 jest.mock("react-redux", () => ({ useSelector: jest.fn() }));
-jest.mock("react-router-dom", () => ({ useNavigate: () => jest.fn() }));
+jest.mock("react-router-dom", () => ({ useNavigate: () => jest.fn(), useOutletContext: () => ({ admin: true, multiWindingAllowed: true }) }));
 jest.mock("../../app/use-Actions", () => ({ useActions: jest.fn() }));
 jest.mock("../../api/authToken", () => ({
   clearAuthTokens: jest.fn(),
