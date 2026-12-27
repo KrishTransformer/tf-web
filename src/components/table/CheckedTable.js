@@ -9,7 +9,8 @@ import Paper from "@mui/material/Paper";
 import Checkbox from "@mui/material/Checkbox";
 import { addCalcFullfiled } from "../../actions/CalcActions";
 import { useActions } from "../../app/use-Actions";
-import { useNavigate } from "react-router-dom";
+import { designRestriction } from "../../utils/designAccess";
+import { useNavigate, useOutletContext } from "react-router-dom";
 import {
   fetchFileFullfiled,
 } from "../../actions/FileActions";
@@ -82,6 +83,12 @@ export default function CheckedTable({
   isDarkMode = false,
 }) {
   const navigate = useNavigate();
+  const access = useOutletContext();
+  const restriction = (row, data) => {
+    if (row.restricted) return "Outside your subscription";
+    if (isMultiWindingRow(row)) return access?.multiWindingAllowed ? "" : "Multi Winding requires administrator access";
+    return designRestriction(data, access);
+  };
   const actions = useActions({ addCalcFullfiled, fetchFileFullfiled });
   const rowIds = rows?.map((row) => row.id) || [];
   const selectedCount = rowIds.filter((id) => selectedDesigns.includes(id)).length;
@@ -115,6 +122,7 @@ export default function CheckedTable({
       const routePath = isMultiWindingDesign ? "/multiwindings/" : "/2windings/";
       const designData = parseDesignData(row);
 
+      if (restriction(row, designData)) return;
       sessionStorage.setItem("newDesignType", isMultiWindingDesign ? "multi" : "two");
 
       const metadata = {
@@ -191,6 +199,7 @@ export default function CheckedTable({
           {rows.map((row) => {
             const isMultiWindingDesign = isMultiWindingRow(row);
             const designData = parseDesignData(row);
+            const reason = restriction(row, designData);
             const frameValue = formatJoinedValues(
               [designData?.core?.coreDia, designData?.core?.limbHt, designData?.core?.cenDist],
               " x "
@@ -251,12 +260,14 @@ export default function CheckedTable({
                 </TableCell>
                 <TableCell
                   sx={{
-                    ...linkCell,
-                    color: isDarkMode ? "#8fb5ff" : "#0056b3",
+                    ...(reason ? styleRow : linkCell),
+                    color: reason ? "inherit" : isDarkMode ? "#8fb5ff" : "#0056b3",
                   }}
-                  onClick={() => handleExistingDesignClick(row)}
+                  title={reason || undefined}
+                  onClick={reason ? undefined : () => handleExistingDesignClick(row)}
                 >
                   {row.designId}
+                  {reason && <small style={{ display: "block" }}>{reason}</small>}
                 </TableCell>
                 <TableCell sx={styleRow}>{formatDisplayValue(designData?.kVA)}</TableCell>
                 <TableCell sx={styleRow}>{voltageValue}</TableCell>

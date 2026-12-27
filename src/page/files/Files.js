@@ -1,3 +1,4 @@
+import { groupLom, formatCost, lomPdfRows } from "./lomGroups";
 import { designPrintDimensions, isRectangular } from "../../utils/rectangularDimensions";
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -5,14 +6,9 @@ import {
   FlexContainer,
   TextTypo,
   Container,
-  BorderStyled,
-  OutlinedBtn,
-  FilledBtn,
   IconBtn,
 } from "../../components";
-import { FaSearch } from "react-icons/fa";
 import { FaEdit, FaCheckSquare } from "react-icons/fa";
-import { IoIosArrowDown, IoIosArrowUp } from "react-icons/io";
 import { FiDownload } from "react-icons/fi";
 import { useParams } from "react-router-dom";
 import { selectCalc, selectCore, selectFile, selectFabrication } from "../../selectors/CalcSelector";
@@ -27,11 +23,11 @@ import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import Paper from "@mui/material/Paper";
 import { FaRegTrashAlt } from "react-icons/fa";
-import { Button, TextField } from "@mui/material";
+import { Button, Tab, Tabs, TextField } from "@mui/material";
 
 import {
 
-  CustomInput,
+
 } from "../../components";
 
 import tableData from "../files/Tabledata.json"; // Import JSON file
@@ -51,7 +47,7 @@ import assembly2 from "../../assets/Assembly2.png";
 import { useActions } from "../../app/use-Actions";
 import { fetchFile, addDataToLom, deleteDataFromLom, addCustomer } from "../../actions/FileActions";
 import { selectEntity } from "../../selectors/EntitySelector";
-import { fetchEntity, addEntity } from "../../actions/EntityActions";
+import { fetchEntity } from "../../actions/EntityActions";
 import { generateMultiWindingDesignPDF } from "./multiWindingPdf";
 import { drawLogoPlaceholder } from "./pdfLogoPlaceholder";
 import { initialState as calcInitialState } from "../../reducers/CalcReducer";
@@ -397,7 +393,43 @@ const sanitizeGtpValue = (value) => {
   return value;
 };
 
-const buildGtpData = (designData = {}, isMultiWindingDesign = false) => {
+const isDryTypeDesign = (dryType) =>
+  dryType === true || dryType === "true" || String(dryType || "").toLowerCase().includes("dry");
+
+const getUntankingHeight = (design) => {
+  const tank = design.calculationResponse?.results?.tankAndOil;
+  const height = Number(pickFirstFilled(design.tankAndOilFormulas?.untankingHeight, tank?.untankingHeight));
+  if (Number.isFinite(height) && height > 0) return height;
+
+  // Mirror TankFormulas.getUntankingHeight for designs saved without the result.
+  if (isDryTypeDesign(design.dryType)) {
+    const width = Number(isRectangular(design)
+      ? design.rectCoilDimensions?.coreWidth ?? design.core?.coreWidth
+      : design.core?.coreDia);
+    const limb = Number(design.core?.limbHt);
+    return width > 0 && limb > 0 ? Math.trunc(2 * width + limb) : "";
+  }
+  const tankHeight = Number(pickFirstFilled(design.tank?.tankHeight, design.tankAndOilFormulas?.tankHeight, tank?.tankHeight));
+  return tankHeight > 0 ? Math.ceil(2.5 * tankHeight) : "";
+};
+
+const inducedVoltageKv = (volts) => {
+  const rated = Number(volts);
+  return Number.isFinite(rated) && rated > 0 ? rated * 2 / 1000 : "";
+};
+
+const buildGtpData = (designData = {}, isMultiWindingDesign = false, savedDesign = designData) => {
+  const cooling = pickFirstFilled(savedDesign?.coolingType, savedDesign?.tankAndOilFormulas?.coolingType);
+  const coolingModes = String(cooling || "").toUpperCase().split(/\s*[/+,]\s*/).map((mode) => mode.trim());
+  const knownModes = /^(?:AN|AF|ANAN|ANAF|[OKL][NFD][AW][NF])$/;
+  const coolingConfirmed = coolingModes.every((mode) => knownModes.test(mode));
+  const naturalCooling = coolingConfirmed && coolingModes.every((mode) =>
+    /^(?:AN|ANAN|[OKL]NAN)$/.test(mode)
+  );
+  const tapRange = [savedDesign?.tapStepsPercent, savedDesign?.tapStepsPositive, savedDesign?.tapStepsNegative]
+    .every((value) => hasFilledValue(value) && Number.isFinite(Number(value)))
+    ? `+${Number(savedDesign.tapStepsPercent) * Number(savedDesign.tapStepsPositive)}% to -${Number(savedDesign.tapStepsPercent) * Number(savedDesign.tapStepsNegative)}% in ${savedDesign.tapStepsPercent}% steps`
+    : "";
   const mwResults = designData?.calculationResponse?.results || {};
   const lvTerminal = isMultiWindingDesign
     ? pickFirstFilled(designData?.part2Windings?.lv?.terminal, designData?.innerWindings?.terminal)
@@ -434,9 +466,19 @@ const buildGtpData = (designData = {}, isMultiWindingDesign = false) => {
     ""
   );
 
+  const hvRatedVoltage = isMultiWindingDesign
+    ? pickFirstFilled(savedDesign.secondaryVoltage, savedDesign.highVoltage)
+    : savedDesign.highVoltage;
+  const lvRatedVoltage = isMultiWindingDesign
+    ? pickFirstFilled(savedDesign.primaryVoltage, savedDesign.lowVoltage)
+    : savedDesign.lowVoltage;
+  const tests = isMultiWindingDesign ? mwResults.testVoltages : undefined;
+  const oltc = String(savedDesign.isOLTC).trim().toLowerCase();
   const rawGtpData = {
     kVA: designData?.kVA,
     nameOfTheManuFacture: "",
+    ratedFrequency: savedDesign?.frequency,
+    inputToCoolingPlant: naturalCooling ? "N/A" : "",
     service: lvTerminal === "Cable Box" && hvTerminal === "Cable Box" ? "INDOOR" : "OUTDOOR",
     hvKVARating: designData?.hVConductorMaterial === "Cu" ? "COPPER" : "ALUMINIUM",
     lvKVARating: designData?.lVConductorMaterial === "Cu" ? "COPPER" : "ALUMINIUM",
@@ -451,23 +493,15 @@ const buildGtpData = (designData = {}, isMultiWindingDesign = false) => {
     tappingsNoOfSteps: `${Number(designData?.tapStepsPositive || 0) + Number(designData?.tapStepsNegative || 0) + 1}`,
     tapppingFor: "HV VARIATION",
     refAmbientTemp: hasFilledValue(designData?.ambientTemp) ? `${designData.ambientTemp}°C` : "",
-    typeOfCooling: pickFirstFilled(
-      designData?.coolingType,
-      designData?.tankAndOilFormulas?.coolingType,
-      "ONAN"
-    ),
+    typeOfCooling: cooling,
     tempRiseTopOil: hasFilledValue(designData?.topOilTemp) ? `${designData.topOilTemp}°C` : "",
     tempRiseWinding: hasFilledValue(designData?.windingTemp) ? `${designData.windingTemp}°C` : "",
     totallossRatedVoltage: calculateTotalLoss(noLoadLoss, loadLoss),
     totallossNominalTap: loadLoss,
     componentLossesNoLoadLoss: noLoadLoss,
     componentLossesLoadLoss: loadLoss,
-    hvRatedVoltage: isMultiWindingDesign
-      ? pickFirstFilled(designData?.primaryVoltage, designData?.lowVoltage)
-      : designData?.lowVoltage,
-    lvRatedVoltage: isMultiWindingDesign
-      ? pickFirstFilled(designData?.secondaryVoltage, designData?.highVoltage)
-      : designData?.highVoltage,
+    hvRatedVoltage,
+    lvRatedVoltage,
     hvConnection: designData?.vectorGroup?.charAt(0) === "D" ? "DELTA" : "STAR",
     lvConnection: designData?.vectorGroup?.charAt(1) === "y" ? "STAR" : "DELTA",
     impedanceVolt: pickFirstFilled(designData?.ez, designData?.commonFormulas?.ek),
@@ -476,10 +510,12 @@ const buildGtpData = (designData = {}, isMultiWindingDesign = false) => {
       designData?.nlcurrentPercentage,
       mwResults?.nlCurrentPercentage
     ),
-    insulationLevelPfHv: "",
-    insulationLevelPfLv: "",
-    impulseWithStandHv: "",
-    impulseWithStandLv: "",
+    insulationLevelPfHv: pickFirstFilled(tests?.hv?.test, savedDesign.hvTestVoltage),
+    insulationLevelPfLv: pickFirstFilled(tests?.lv?.test, savedDesign.lvTestVoltage),
+    inducedOverVoltageHv: inducedVoltageKv(hvRatedVoltage),
+    inducedOverVoltageLv: inducedVoltageKv(lvRatedVoltage),
+    impulseWithStandHv: pickFirstFilled(tests?.hv?.impulse, savedDesign.hvImpulseVoltage),
+    impulseWithStandLv: pickFirstFilled(tests?.lv?.impulse, savedDesign.lvImpulseVoltage),
     teritiaryWindingData: isMultiWindingDesign
       ? pickFirstFilled(designData?.windingConfiguration, "N.A.")
       : "N.A.",
@@ -489,12 +525,14 @@ const buildGtpData = (designData = {}, isMultiWindingDesign = false) => {
     regulationUpf: efficiencyAndVr?.voltageRegulation_100 || "",
     regulation80: efficiencyAndVr?.voltageRegulation_80 || "",
     equipmentForOnanCooling: "YES",
-    equipmentForOfafCooling: "",
+    equipmentForOfafCooling: coolingConfirmed && !coolingModes.includes("OFAF") ? "N/A" : "",
     noOfRadiatorsPerTrf,
     ratingOfEachRadiator: "",
     offCircuitVariationTapSwitch: "YES",
     offCircuitVariationLink: "N.A.",
-    detailOfOnLoadTapCharger: "",
+    detailOfOnLoadTapCharger: ["true", "1"].includes(oltc)
+      ? ["OLTC", tapRange].filter(Boolean).join(", ")
+      : ["false", "0"].includes(oltc) ? "N/A" : "",
     terminalLV: lvTerminal || "",
     terminalHV: hvTerminal || "",
     approxMassesCoreAndWinging: designData?.tankAndOilFormulas?.weightsOfActivePart,
@@ -515,7 +553,7 @@ const buildGtpData = (designData = {}, isMultiWindingDesign = false) => {
       designData?.tankAndOilFormulas?.oilWeight
     ),
     despatchDetailsDimOfLargestPack: formatLargestPackDimension(overallDimension),
-    unTankingHeight: "",
+    unTankingHeight: getUntankingHeight(savedDesign),
     refStandardsTransformer: "IS - 2026   Trafo-Standard",
     refStandardsOil: "IS - 335",
     refStandardsBushing: "IS - 2099",
@@ -607,7 +645,7 @@ const Files = () => {
   const { twoWindings: twoWindingCalc, multiWindings } = useSelector(selectCalc);
   const { fabrication } = useSelector(selectFabrication);
   const { core } = useSelector(selectCore);
-  const { design, lomMaterial } = useSelector(selectEntity);
+  const { lomMaterial } = useSelector(selectEntity);
   const { lom } = useSelector(selectFile);
   const { customer } = useSelector(selectFile);
   const isMultiWindingDesign = sessionStorage.getItem("newDesignType") === "multi";
@@ -636,153 +674,38 @@ const Files = () => {
     ? normalizedMultiWindingCalc
     : normalizedTwoWindingCalc;
   console.log("lomMaterial", lomMaterial);
-  //console.log("design in file:", design);
   const actions = useActions({
     fetchFile,
     addDataToLom,
     deleteDataFromLom,
-    addEntity,
     addCustomer,
     fetchEntity,
   });
 
   const coreData = core?.data || {};
 
-  const [openAccordions, setOpenAccordions] = useState({
-    LOM: !isMultiWindingDesign,
-    CCC: false,
-  });
-
-  const toggleAccordion = (key) => {
-    setOpenAccordions((prevState) => ({
-      ...prevState,
-      [key]: !prevState[key],
-    }));
-  };
-
-  const accordions = [
-    // { key: "generals", title: "Generals", content: "General details go here" },
-    // {
-    //   key: "coreWindings",
-    //   title: "Core Windings",
-    //   content: "Specification details go here",
-    // },
-    // {
-    //   key: "tankParameter",
-    //   title: "Tank Parameter",
-    //   content: "Document details go here",
-    // },
-    ...(!isMultiWindingDesign
-      ? [
-        {
-          key: "LOM",
-          title: "LOM",
-          content: "table",
-        },
-      ]
-      : []),
-    {
-      key: "CCC",
-      title: "CCC",
-      content: " comprehensive cost calculations",
-    },
-  ];
+  const detailTabs = isMultiWindingDesign ? ["GTP", "CCC"] : ["GTP", "LOM", "CCC"];
+  const [selectedTab, setSelectedTab] = useState(isMultiWindingDesign ? "GTP" : "LOM");
+  const activeTab = detailTabs.includes(selectedTab) ? selectedTab : "GTP";
 
   const filesTheme = {
     card: "var(--files-surface)",
-    cardSoft: "var(--files-surface-soft)",
     border: "var(--files-border)",
     borderStrong: "var(--files-border-strong)",
     text: "var(--files-page-text)",
     muted: "var(--files-page-muted)",
-    buttonBg: "var(--files-btn-bg)",
-    buttonText: "var(--files-btn-text)",
-    accentRow: "var(--files-accent-row)",
   };
 
 
-  //Cell-style
-  const styleCell = {
-    fontSize: "16px",
-    fontWeight: "600",
-    padding: "10px",
-    fontFamily: "'Segoe UI', sans-serif !important",
-    border: `1px solid ${filesTheme.border}`,
-    fontWeight: "bold !important",
-    backgroundColor: filesTheme.cardSoft,
-    color: filesTheme.text,
+  const [itemDrafts, setItemDrafts] = useState({});
+
+  const closeItemDraft = (title) => {
+    setItemDrafts((current) => {
+      const remaining = { ...current };
+      delete remaining[title];
+      return remaining;
+    });
   };
-  //Row-Style
-  const styleRow = {
-    fontSize: "14px",
-    fontWeight: "400",
-    padding: "8px",
-    fontFamily: "'Segoe UI', sans-serif !important",
-    border: `1px solid ${filesTheme.border}`,
-    color: filesTheme.text,
-    backgroundColor: filesTheme.card,
-  };
-
-  //Add-item style
-  const styleAddItem = {
-    backgroundColor: filesTheme.buttonBg,
-    color: filesTheme.buttonText,
-    fontFamily: "'Segoe UI',sans-serif",
-    fontSize: "15px",
-    margin: "5px",
-    textTransform: "none",
-    border: `1px solid ${filesTheme.buttonBg}`,
-  };
-
-  //State variable for show input field
-  const [showInputRow, setShowInputRow] = useState(false);
-
-  //for storing new data
-  const [newItem, setNewItem] = useState({
-    index: "",
-    description: "",
-    specification: "",
-    unit: "",
-    quantity: "",
-    rate: "",
-    cost: "",
-  });
-
-  //TextField onchange handler
-  const handleInputChange = (event) => {
-    const { name, value } = event.target;
-    //console.log(name, value)
-    setNewItem((prev) => ({ ...prev, [name]: value }));
-  };
-
-  // const handleInputChange = (fieldPath, value) => {
-  //   setNewItem((prevState) => {
-  //     // Split the field path to handle nested keys
-  //     const keys = fieldPath.split(".");
-
-  //     // Traverse through the keys to build the new state
-  //     let newState = { ...prevState };
-  //     let current = newState;
-
-  //     keys.forEach((key, index) => {
-  //       // If we are at the last key, set the value
-  //       if (index === keys.length - 1) {
-  //         current[key] = value;
-  //       } else {
-  //         // Otherwise, move deeper in the structure
-  //         current[key] = { ...current[key] };
-  //         current = current[key];
-  //       }
-  //     });
-  //     return newState;
-  //   });
-  // };
-
-  const handleNewAddItem = () => { // Add new item handler
-    if (!showInputRow) {
-      setShowInputRow(true);
-    }
-  }
 
   //Payload for LOM
   const materialData = useMemo(() => lomMaterial?.data?.data || [], [lomMaterial?.data?.data]);
@@ -826,8 +749,8 @@ const Files = () => {
   console.log("customer:", customer);
   const [tableRows, setTableRows] = useState(lom.data || []);
 
-  //Green checkBox handler
-  const handleAddItem = () => {
+  const handleAddItem = (title) => {
+    const newItem = itemDrafts[title];
     if (!newItem.description || !newItem.specification ||
       !newItem.unit ||
       !newItem.quantity || !newItem.rate) {
@@ -837,6 +760,7 @@ const Files = () => {
     else {
       const newRow = {
         ...newItem,
+        lomCategory: title,
         index: tableRows.length,
         quantity: Number(newItem.quantity),
         rate: Number(newItem.rate),
@@ -846,8 +770,7 @@ const Files = () => {
       };
       setTableRows([...tableRows, newRow]);
       actions.addDataToLom(newRow);
-      setNewItem({ description: "", specification: "", unit: "", quantity: "", rate: "", cost: "" });
-      setShowInputRow(false)
+      closeItemDraft(title);
     }
   }
   console.log("LOM Data:", lom.data);
@@ -929,9 +852,73 @@ const Files = () => {
     };
   }, []);
 
-  const LomTable = () => {
-    // const totalQty = tableRows.reduce((sum, row) => sum + Number(row.quantity), 0);
-    const totalCost = tableRows.reduce((sum, row) => sum + Number(row.cost), 0);
+  const groupedLom = useMemo(() => groupLom(tableRows), [tableRows]);
+
+  const renderSectionEnd = (title, amount) => {
+    const draft = itemDrafts[title];
+    return (
+      <React.Fragment key={title + "-subtotal"}>
+        <TableRow className="lom-subtotal">
+          <TableCell colSpan={4}>
+            {!draft && (
+              <Button
+                size="small"
+                aria-label={`Add Item to ${title}`}
+                onClick={() => setItemDrafts((current) => ({ ...current, [title]: {} }))}
+              >
+                + Add Item
+              </Button>
+            )}
+          </TableCell>
+          <TableCell colSpan={2} align="right">Subtotal</TableCell>
+          <TableCell align="right">₹{formatCost(amount)}</TableCell>
+          <TableCell />
+        </TableRow>
+        {draft && (
+          <TableRow>
+            <TableCell />
+            {["description", "specification", "unit", "quantity", "rate"].map((field) => (
+              <TableCell key={field}>
+                <TextField
+                  fullWidth
+                  size="small"
+                  autoFocus={field === "description"}
+                  name={field}
+                  inputProps={{ "aria-label": `${title} ${field}` }}
+                  type={field === "quantity" || field === "rate" ? "number" : "text"}
+                  value={draft[field] ?? ""}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setItemDrafts((current) => ({
+                      ...current,
+                      [title]: { ...current[title], [field]: value },
+                    }));
+                  }}
+                  sx={{
+                    "& .MuiOutlinedInput-root": {
+                      backgroundColor: "var(--app-input-bg)",
+                      color: "var(--app-input-text)",
+                      "& fieldset": { borderColor: "var(--app-input-border)" },
+                    },
+                  }}
+                />
+              </TableCell>
+            ))}
+            <TableCell align="right">
+              {draft.quantity && draft.rate ? "₹" + formatCost(draft.quantity * draft.rate) : ""}
+            </TableCell>
+            <TableCell className="lom-actions">
+              <Button size="small" onClick={() => handleAddItem(title)}>Add</Button>
+              <Button size="small" onClick={() => closeItemDraft(title)}>Cancel</Button>
+            </TableCell>
+          </TableRow>
+        )}
+      </React.Fragment>
+    );
+  };
+
+  const renderLomTable = () => {
+    const { entries, count, totalCost } = groupedLom;
     return (
       <TableContainer
         component={Paper}
@@ -942,46 +929,52 @@ const Files = () => {
           boxShadow: "none",
         }}
       >
-        <Table
-          sx={{
-            minWidth: 650,
-            border: `1px solid ${filesTheme.border}`,
-            backgroundColor: filesTheme.card,
-          }}
-          aria-label="simple table"
-        >
+        <Table className="lom-table" size="small" aria-label="List of materials">
           <TableHead>
             <TableRow>
-              <TableCell sx={styleCell}>S.No</TableCell>
-              <TableCell sx={styleCell}>Description</TableCell>
-              <TableCell sx={styleCell}>Specification</TableCell>
-              {/* <TableCell sx={styleCell}>Materials</TableCell> */}
-              <TableCell sx={styleCell}>Unit</TableCell>
-              <TableCell sx={styleCell}>Quantity</TableCell>
-              <TableCell sx={styleCell}>Rate</TableCell>
-              <TableCell sx={styleCell}>Cost</TableCell>
+              <TableCell align="center">#</TableCell>
+              <TableCell>Description</TableCell>
+              <TableCell>Specification</TableCell>
+              <TableCell>Unit</TableCell>
+              <TableCell align="right">Qty</TableCell>
+              <TableCell align="right">Rate</TableCell>
+              <TableCell align="right">Cost</TableCell>
+              <TableCell aria-label="Actions" />
             </TableRow>
           </TableHead>
           <TableBody>
-            {tableRows.length > 0 ? (
-              tableRows.map((row, index) => {
+            {count > 0 ? (
+              entries.map(({ type, title, amount, row, index, serial }) => {
+                if (type === "heading") {
+                  return (
+                    <TableRow key={title} className="lom-heading">
+                      <TableCell colSpan={8} component="th">{title}</TableCell>
+                    </TableRow>
+                  );
+                }
+                if (type === "subtotal") {
+                  return renderSectionEnd(title, amount);
+                }
                 return (
-                  <TableRow
-                    key={index}>
-                    <TableCell sx={styleRow}>{index + 1}</TableCell>
-                    <TableCell sx={styleRow}>{row.description}</TableCell>
-                    <TableCell sx={styleRow}>{row.specification}</TableCell>
-                    {/* <TableCell sx={styleRow}>{row.materials}</TableCell> */}
-                    <TableCell sx={styleRow}>{row.unit}</TableCell>
-                    <TableCell sx={styleRow}>{row.quantity}</TableCell>
-                    <TableCell sx={styleRow}>
+                  <TableRow key={index} className="lom-item">
+                    <TableCell align="center">{serial}</TableCell>
+                    <TableCell>{row.description}</TableCell>
+                    <TableCell>{row.specification}</TableCell>
+                    <TableCell>{row.unit}</TableCell>
+                    <TableCell align="right">{row.quantity}</TableCell>
+                    <TableCell align="right">
                       {editingIndex === index ? (
                         <TextField
                           type="number"
+                          autoFocus
                           value={editableRate ?? ""}
                           onChange={(e) => setEditableRate(e.target.value)}
+                          onBlur={() => setEditingIndex(null)}
                           onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
+                            if (e.key === 'Escape') {
+                              e.preventDefault();
+                              setEditingIndex(null);
+                            } else if (e.key === 'Enter') {
                               e.preventDefault();
                               handleRateUpdate(index);
                             }
@@ -1001,30 +994,35 @@ const Files = () => {
                           }}
                         />
                       ) : (
-                        <span onClick={() => startEditing(index, row.rate)} style={{ cursor: 'pointer' }}>
+                        <button
+                          type="button"
+                          className="lom-rate"
+                          aria-label={`Edit rate for ${row.description}`}
+                          onClick={() => startEditing(index, row.rate)}
+                        >
                           ₹{row.rate}
-                        </span>
+                        </button>
                       )}
                     </TableCell>
-                    <TableCell sx={styleRow}>{row.cost}</TableCell>
-
-                    {row.isNew && (
-                      <TableCell sx={styleRow}>
-                        <FaRegTrashAlt
+                    <TableCell align="right">₹{formatCost(row.cost)}</TableCell>
+                    <TableCell>
+                      {row.isNew && (
+                        <button type="button" className="lom-delete"
+                          aria-label={`Delete ${row.description}`}
                           onClick={() => handleDeleteItem(index)}
-                          style={{ cursor: "pointer" }}
-                        />
-                      </TableCell>
-                    )}
+                        >
+                          <FaRegTrashAlt />
+                        </button>
+                      )}
+                    </TableCell>
                   </TableRow>
                 )
               })
             ) : (
               <TableRow>
                 <TableCell
-                  colSpan={7}
+                  colSpan={8}
                   sx={{
-                    ...styleRow,
                     textAlign: "center",
                     color: filesTheme.muted,
                     padding: "20px",
@@ -1035,62 +1033,20 @@ const Files = () => {
               </TableRow>
             )}
 
-            {showInputRow && (
-              <TableRow>
-                <TableCell sx={styleRow}>{tableRows.length + 1}</TableCell>
-                <TableCell sx={styleRow}><CustomInput type="text" name="description" value={newItem.description}
-                  onChange={
-                    handleInputChange
-                  } /></TableCell>
-                <TableCell sx={styleRow}><TextField variant="outlined" fullWidth size="small" name="specification" value={newItem.specification} onChange={handleInputChange} sx={{ "& .MuiOutlinedInput-root": { backgroundColor: "var(--app-input-bg)", color: "var(--app-input-text)", "& fieldset": { borderColor: "var(--app-input-border)" } }, "& .MuiInputBase-input": { color: "var(--app-input-text)" } }} /></TableCell>
-                {/* <TableCell sx={styleRow}><TextField variant="outlined" fullWidth size="small" name="materials" value={newItem.materials} onChange={handleInputChange} /></TableCell> */}
-                <TableCell sx={styleRow}><TextField variant="outlined" fullWidth size="small" name="unit" value={newItem.unit} onChange={handleInputChange} sx={{ "& .MuiOutlinedInput-root": { backgroundColor: "var(--app-input-bg)", color: "var(--app-input-text)", "& fieldset": { borderColor: "var(--app-input-border)" } }, "& .MuiInputBase-input": { color: "var(--app-input-text)" } }} /></TableCell>
-                <TableCell sx={styleRow}><TextField variant="outlined" fullWidth size="small" name="quantity" type="number" value={newItem.quantity} onChange={handleInputChange} sx={{ "& .MuiOutlinedInput-root": { backgroundColor: "var(--app-input-bg)", color: "var(--app-input-text)", "& fieldset": { borderColor: "var(--app-input-border)" } }, "& .MuiInputBase-input": { color: "var(--app-input-text)" } }} /></TableCell>
-                <TableCell sx={styleRow}><TextField variant="outlined" fullWidth size="small" name="rate" type="number" value={newItem.rate} onChange={handleInputChange} sx={{ "& .MuiOutlinedInput-root": { backgroundColor: "var(--app-input-bg)", color: "var(--app-input-text)", "& fieldset": { borderColor: "var(--app-input-border)" } }, "& .MuiInputBase-input": { color: "var(--app-input-text)" } }} /></TableCell>
-                {/* <TableCell sx={styleRow}><TextField disabled="true" variant="outlined" fullWidth size="small" name="cost" value={newItem.cost} onChange={handleInputChange} /></TableCell> */}
-                <TableCell sx={{ display: "flex", alignItems: "center", gap: 1, backgroundColor: filesTheme.card, border: `1px solid ${filesTheme.border}` }}>
-                  <Button
-                    onClick={handleAddItem}
-                    variant="contained"
-                    size="small"
-                    sx={{ minWidth: "30px", padding: "2px", backgroundColor: "transparent", border: "none", color: "#22c55e" }}>
-                    ✔️
-                  </Button>
-                  <Button
-                    onClick={() => { setShowInputRow(false) }}
-                    variant="contained"
-                    size="small"
-                    sx={{ minWidth: "30px", padding: "2px", backgroundColor: "transparent", border: "none", color: "#ef4444" }}>
-                    ❌
-                  </Button>
-                </TableCell>
+            {!count && !lom.isLoading && renderSectionEnd("Other materials", 0)}
 
-              </TableRow>
-            )}
-
-
-
-            <TableRow>
-              <TableCell sx={{ border: "0px", padding: "8px", textAlign: "right", fontWeight: "bold", backgroundColor: filesTheme.accentRow, color: filesTheme.text }} colSpan={9}>
-                {/* <strong>Total: Qty. {totalQty.toFixed(2)} | Cost ₹{totalCost}</strong> */}
-                <strong>Total Cost: ₹{totalCost}</strong>
-              </TableCell>
+            <TableRow className="lom-total">
+              <TableCell colSpan={6} align="right">Grand total</TableCell>
+              <TableCell align="right">₹{formatCost(totalCost)}</TableCell>
+              <TableCell />
             </TableRow>
           </TableBody>
         </Table>
-        <Button variant="contained" onClick={handleNewAddItem} sx={styleAddItem}>Add Item</Button>
       </TableContainer>
     )
   }
 
   registerDejaVuSansFont(jsPDF);
-  const isDryTypeDesign = (dryType) => {
-    if (dryType === true || dryType === "true") {
-      return true;
-    }
-
-    return String(dryType || "").toLowerCase().includes("dry");
-  };
 
   const formatPdfValue = (value, fallback = "-") => {
     if (value === undefined || value === null || value === "") {
@@ -1760,6 +1716,213 @@ const Files = () => {
   };
 
 
+  const [gtpEntries, setGtpEntries] = useState({});
+  const gtpKey = JSON.stringify([id, isMultiWindingDesign, twoWindings.data.designId]);
+  const manualValues = gtpEntries[gtpKey] || {};
+
+  const getGtpTables = () => {
+    const gtpData = buildGtpData(
+      twoWindings.data,
+      isMultiWindingDesign,
+      (isMultiWindingDesign ? multiWindings?.data : twoWindingCalc?.data) ?? {}
+    );
+
+    const editableFields = {
+      "18.": gtpData.inputToCoolingPlant === "" && "Cooling plant input",
+      "24.": gtpData.equipmentForOfafCooling === "" && "OFAF equipment",
+      "26.": "Rating of each radiator",
+    };
+    const impulse = (value) => Number(value) > 0 ? value : "-";
+    const tableHead = [["S.NO.", "DESCRIPTION", "PARTICULARS"]];
+
+    const tableBodyPart1 = [
+      ["1.", "NAME OF THE MANUFACTURER:", ""],
+      ["2.", "SERVICE :", gtpData.service],
+      ["3.", "KVA RATING :\t\t a) HV :\n\t\t\t\t\t b) LV :",
+        gtpData.kVA + "  " + (gtpData.hvKVARating) + "\n" +
+        gtpData.kVA + "  " + (gtpData.lvKVARating)
+      ],
+      ["4.", "RATED VOLTAGE :\t a) HV :\t (V)\n\t\t\t\t\t b) LV : \t (V)",
+        gtpData.hvRatedVoltage + "\n" +
+        gtpData.lvRatedVoltage
+      ],
+      ["5.", "RATED FREQUENCY :\t\t\t(Hz)", gtpData.ratedFrequency],
+      ["6.", "CONNECTIONS :\t    a) HV :\n\t\t\t\t\t b) LV :",
+        gtpData.hvConnection + "\n" +
+        gtpData.lvConnection
+      ],
+      ["7.", "NO.  OF PHASES :", gtpData.noOfPhases],
+      ["8.", "CONNECTION  SYMBOL :", gtpData.connectionSymbol],
+
+      ["9.", "TAPPINGS :    \t\ta) RANGE :", gtpData.tappingsRange],
+      ["", "\t\t\t\t\tb) NO.OF.STEPS :", gtpData.tappingsNoOfSteps],
+      ["", "\t\t\t\t\tc) FOR :", gtpData.tapppingFor],
+
+      ["10.", "REFERENCE  AMBIENT  TEMP. IN  DEG  C :", gtpData.refAmbientTemp],
+      ["11.", "TYPE OF  COOLING :", gtpData.typeOfCooling],
+
+      ["12.", "TEMPERATURE  RISE :  a) TOP OIL IN  DEG  C :\n" +
+        "\t\t\t\t\t  b) WINDING:"
+        , gtpData.tempRiseTopOil + "\n" +
+        gtpData.tempRiseWinding
+      ],
+
+      ["13.",
+        "TOTAL LOSS IN Watts     @ RATED VOLTAGE:\n" +
+        "\t\t\t\t\t  @ RATED  CURRENT:",
+        gtpData.totallossRatedVoltage + "\n" +
+        gtpData.totallossNominalTap
+      ],
+
+      ["14.",
+        "COMPONENT  LOSSES  IN Watts:\n a) NO LOAD LOSS @ RATED VOLTAGE:\n" +
+        " b) LOAD LOSS @ RATED  CURRENT:",
+        "\n" + gtpData.componentLossesNoLoadLoss + "\n" +
+        gtpData.componentLossesLoadLoss
+      ],
+
+      ["15.", "IMPEDANCE VOLT. @ NORMAL  TAPPING -- %", gtpData.impedanceVolt],
+      ["16.", "REACTANCE @ RATED VOLTAGE -- %", gtpData.reactanceRatedVoltage],
+      ["17.", "NO LOAD CURRENT @ RATED VOLTAGE", gtpData.noLoadCurrentRV + "%"],
+      ["18.", "INPUT TO COOLING PLANT:", gtpData.inputToCoolingPlant],
+
+      ["19.",
+        "A) INSULATION  LEVEL IN  kV:\n" +
+        "\t\t\t a) p.f TEST VOLTAGE - HV:\n" +
+        "\t\t\t b) p.f TEST VOLTAGE - LV:",
+        "\n" + gtpData.insulationLevelPfHv + "\n" + gtpData.insulationLevelPfLv
+      ],
+      ["", "B) INDUCED OVER VOLTAGE  IN kV:  a) HV:\n" +
+        "\t\t\t\t\t\t\t\tb) LV:",
+        gtpData.inducedOverVoltageHv + "\n" + gtpData.inducedOverVoltageLv],
+      ["", "C) IMPULSE WITHSTAND  IN kV PEAK:\n" +
+        "     FULL  WAVE:\t\t\t\t     a) HV:\n" +
+        "\t\t\t\t\t\t\t\tb) LV:",
+        "\n" + impulse(gtpData.impulseWithStandHv) + "\n" + impulse(gtpData.impulseWithStandLv)],
+
+      ["20.", "TERITIARY WINDING DATA:", gtpData.teritiaryWindingData],
+
+      ["21.", "EFFICIENCIES:  @ upf -- %:\n" +
+        "\t\t\ta) @ FULL LOAD:\n" +
+        "\t\t\tb) @ 0.75 FULL LOAD:\n" +
+        "\t\t\tc) @ 0.50 FULL LOAD:"
+        , "\n" + gtpData.efficienciesFullLoad + "\n" + gtpData.efficiencies75FullLoad + "\n" + gtpData.efficiencies50FullLoad],
+
+      ["22.", "REGULATION @ FULL LOAD :\n" +
+        "\t\t\ta) @ Upf --- %:\n" +
+        "\t\t\tb) @ 0.8 p.f. Lag:",
+        "\n" + gtpData.regulationUpf + "\n" + gtpData.regulation80],
+    ];
+
+    const tableBodyPart2 = [
+      ["23.",
+        "EQUIPMENT FOR ONAN COOLING\nRADIATORS MOUNTED ON TANK :",
+        "\n" + gtpData.equipmentForOnanCooling],
+      ["24.", "EQUIPMENT FOR OFAF  COOLING :", gtpData.equipmentForOfafCooling],
+      ["25.", "NO. OF RADIATORS PER TRF..:", gtpData.noOfRadiatorsPerTrf],
+      ["26.", "RATING OF EACH  RADIATOR :", gtpData.ratingOfEachRadiator],
+
+      ["27.", "OFF CIRCUIT VARIATION :  a) TAP SWITCH :\n" +
+        "\t\t\t\t\t       b)  LINK :"
+        , gtpData.offCircuitVariationTapSwitch + "\n" + gtpData.offCircuitVariationLink],
+
+      ["28.", "DETAILS OF ON LOAD TAP CHANGER :", gtpData.detailOfOnLoadTapCharger],
+
+      ["29.", "TERMINAL ARRANGEMENT :\n" +
+        "\t\t\t\t\t       a) HV:\n" +
+        "\t\t\t\t\t       a) LV:"
+        , "\n" + gtpData.terminalHV + "\n" + gtpData.terminalLV],
+
+      ["30.", "APPROXIMATE MASSES IN kg :\n" +
+        "\t    a) CORE & WINDING :\n" +
+        "\t    b) TANK FITTINGS & ACC. :\n" +
+        "\t    c) OIL :\n" +
+        "\t    d) TOTAL :"
+        , "\n" + gtpData.approxMassesCoreAndWinging + "\n" +
+        gtpData.approxMassesTankFittingAndAcc + "\n" +
+        gtpData.approxMassesOil + "\n" +
+        gtpData.approxMassesTotal],
+
+      ["31.", "APPROX QTY OF OIL REQUIRED FOR FIRST FILL:", gtpData.approxQtyOfOilForFirstFill],
+
+      ["32.", "APPROXIMATE OVERALL DIMENSIONS :\n" +
+        "\t    a) LENGTH\t\t\t   mm :\n" +
+        "\t    b) BREADTH\t\t\tmm :\n" +
+        "\t    c) HEIGHT\t\t\t    mm :",
+        "\n" + gtpData.approxOverallDimLength + "\n" + gtpData.approxOverallDimBreadth + "\n" + gtpData.approxOverallDimHeight],
+      ["33.", "DESPATCH  DETAILS :\n" +
+        "a) APPROX. MASS OF HEAVIEST PACK :\n" +
+        "b) APPROX. DIM OF LARGEST  PACK :"
+        , "\n" + gtpData.despatchDetailsMassOfHeaviestPack + "\n" + gtpData.despatchDetailsDimOfLargestPack],
+      ["34.", "UNTANKING HEIGHT (mm) :", gtpData.unTankingHeight],
+      ["35.", "REFERENCE  STANDARDS :",
+        ""],
+      ["", "\t\t\t    a) TRANSFORMERS :", gtpData.refStandardsTransformer],
+      ["", "\t\t\t    b) OIL :", gtpData.refStandardsOil],
+      ["", "\t\t\t    c) BUSHING :", gtpData.refStandardsBushing],
+      ["", "\t\t\t    d) LOADING :", gtpData.refStandardsLoading]
+    ];
+
+    for (const row of [...tableBodyPart1, ...tableBodyPart2]) {
+      const number = row[0];
+      if (editableFields[number]) row[2] = manualValues[number] ?? "";
+    }
+    return { tableHead, tableBodyPart1, tableBodyPart2, editableFields };
+  };
+
+  const renderGtpTable = () => {
+    const { tableBodyPart1, tableBodyPart2, editableFields } = getGtpTables();
+    return (
+      <TableContainer>
+        <Table size="small" className="gtp-table" aria-label="Guaranteed technical particulars">
+          <TableHead>
+            <TableRow>
+              <TableCell>#</TableCell>
+              <TableCell>Description</TableCell>
+              <TableCell>Particulars</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {[...tableBodyPart1, ...tableBodyPart2].map(([number, description, value]) => (
+              <TableRow key={description}>
+                <TableCell>{number}</TableCell>
+                <TableCell>{description}</TableCell>
+                <TableCell>
+                  {editableFields[number] ? (
+                    <TextField
+                      fullWidth
+                      size="small"
+                      multiline
+                      placeholder={editableFields[number]}
+                      inputProps={{ "aria-label": editableFields[number] }}
+                      value={value}
+                      onChange={(event) => {
+                        const text = event.target.value;
+                        setGtpEntries((previous) => ({
+                          ...previous,
+                          [gtpKey]: { ...previous[gtpKey], [number]: text },
+                        }));
+                      }}
+                      sx={{
+                        "& .MuiOutlinedInput-root": {
+                          padding: "4px 8px",
+                          fontSize: "13px",
+                          color: "var(--app-input-text)",
+                          backgroundColor: "var(--app-input-bg)",
+                          "& fieldset": { borderColor: "var(--app-input-border)" },
+                        },
+                      }}
+                    />
+                  ) : value === "" && number !== "1." ? "—" : value}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
+    );
+  };
+
   const gtpGeneratePDF = () => {
     const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
 
@@ -1867,138 +2030,7 @@ const Files = () => {
       tableWidth * 0.50
     ];
 
-    //GTP-DATA
-    let gtpData = buildGtpData(twoWindings.data, isMultiWindingDesign);
-
-    const tableHead = [["S.NO.", "DESCRIPTION", "PARTICULARS"]];
-
-    const tableBodyPart1 = [
-      ["1.", "NAME OF THE MANUFACTURER:", ""],
-      ["2.", "SERVICE :", gtpData.service],
-      ["3.", "KVA RATING :\t\t a) HV :\n\t\t\t\t\t b) LV :",
-        gtpData.kVA + "  " + (gtpData.hvKVARating) + "\n" +
-        gtpData.kVA + "  " + (gtpData.lvKVARating)
-      ],
-      ["4.", "RATED VOLTAGE :\t a) HV :\t (V)\n\t\t\t\t\t b) LV : \t (V)",
-        gtpData.hvRatedVoltage + "\n" +
-        gtpData.lvRatedVoltage
-      ],
-      ["5.", "RATED FREQUENCY :\t\t\t(Hz)", ""],
-      ["6.", "CONNECTIONS :\t    a) HV :\n\t\t\t\t\t b) LV :",
-        gtpData.hvConnection + "\n" +
-        gtpData.lvConnection
-      ],
-      ["7.", "NO.  OF PHASES :", gtpData.noOfPhases],
-      ["8.", "CONNECTION  SYMBOL :", gtpData.connectionSymbol],
-
-      ["9.", "TAPPINGS :    \t\ta) RANGE :", gtpData.tappingsRange],
-      ["", "\t\t\t\t\tb) NO.OF.STEPS :", gtpData.tappingsNoOfSteps],
-      ["", "\t\t\t\t\tc) FOR :", gtpData.tapppingFor],
-
-      ["10.", "REFERENCE  AMBIENT  TEMP. IN  DEG  C :", gtpData.refAmbientTemp],
-      ["11.", "TYPE OF  COOLING :", gtpData.typeOfCooling],
-
-      ["12.", "TEMPERATURE  RISE :  a) TOP OIL IN  DEG  C :\n" +
-        "\t\t\t\t\t  b) WINDING:"
-        , gtpData.tempRiseTopOil + "\n" +
-        gtpData.tempRiseWinding
-      ],
-
-      ["13.",
-        "TOTAL LOSS IN Watts     @ RATED VOLTAGE:\n" +
-        "\t\t\t\t\t  @ RATED  CURRENT:",
-        gtpData.totallossRatedVoltage + "\n" +
-        gtpData.totallossNominalTap
-      ],
-
-      ["14.",
-        "COMPONENT  LOSSES  IN Watts:\n a) NO LOAD LOSS @ RATED VOLTAGE:\n" +
-        " b) LOAD LOSS @ RATED  CURRENT:",
-        "\n" + gtpData.componentLossesNoLoadLoss + "\n" +
-        gtpData.componentLossesLoadLoss
-      ],
-
-      ["15.", "IMPEDANCE VOLT. @ NORMAL  TAPPING -- %", gtpData.impedanceVolt],
-      ["16.", "REACTANCE @ RATED VOLTAGE -- %", gtpData.reactanceRatedVoltage],
-      ["17.", "NO LOAD CURRENT @ RATED VOLTAGE", gtpData.noLoadCurrentRV + "%"],
-      ["18.", "INPUT TO COOLING PLANT:", ""],
-
-      ["19.",
-        "A) INSULATION  LEVEL IN  kV:\n" +
-        "\t\t\t a) p.f TEST VOLTAGE - HV:\n" +
-        "\t\t\t b) p.f TEST VOLTAGE - LV:",
-        gtpData.insulationLevelPfHv + "\n" + gtpData.insulationLevelPfLv
-      ],
-      ["", "B) INDUCED OVER VOLTAGE  IN kV:  a) HV:\n" +
-        "\t\t\t\t\t\t\t\tb) LV:",
-        gtpData.insulationLevelPfHv + "\n" + gtpData.insulationLevelPfLv],
-      ["", "C) IMPULSE WITHSTAND  IN kV PEAK:\n" +
-        "     FULL  WAVE:\t\t\t\t     a) HV:\n" +
-        "\t\t\t\t\t\t\t\tb) LV:",
-        gtpData.impulseWithStandHv + "\n" + gtpData.impulseWithStandLv],
-
-      ["20.", "TERITIARY WINDING DATA:", gtpData.teritiaryWindingData],
-
-      ["21.", "EFFICIENCIES:  @ upf -- %:\n" +
-        "\t\t\ta) @ FULL LOAD:\n" +
-        "\t\t\tb) @ 0.75 FULL LOAD:\n" +
-        "\t\t\tc) @ 0.50 FULL LOAD:"
-        , "\n" + gtpData.efficienciesFullLoad + "\n" + gtpData.efficiencies75FullLoad + "\n" + gtpData.efficiencies50FullLoad],
-
-      ["22.", "REGULATION @ FULL LOAD :\n" +
-        "\t\t\ta) @ Upf --- %:\n" +
-        "\t\t\tb) @ 0.8 p.f. Lag:",
-        "\n" + gtpData.regulationUpf + "\n" + gtpData.regulation80],
-    ];
-
-    const tableBodyPart2 = [
-      ["23.",
-        "EQUIPMENT FOR ONAN COOLING\nRADIATORS MOUNTED ON TANK :",
-        "\n" + gtpData.equipmentForOnanCooling],
-      ["24.", "EQUIPMENT FOR OFAF  COOLING :", gtpData.equipmentForOfafCooling],
-      ["25.", "NO. OF RADIATORS PER TRF..:", gtpData.noOfRadiatorsPerTrf],
-      ["26.", "RATING OF EACH  RADIATOR :", gtpData.ratingOfEachRadiator],
-
-      ["27.", "OFF CIRCUIT VARIATION :  a) TAP SWITCH :\n" +
-        "\t\t\t\t\t       b)  LINK :"
-        , gtpData.offCircuitVariationTapSwitch + "\n" + gtpData.offCircuitVariationLink],
-
-      ["28.", "DETAILS OF ON LOAD TAP CHANGER :", gtpData.detailOfOnLoadTapCharger],
-
-      ["29.", "TERMINAL ARRANGEMENT :\n" +
-        "\t\t\t\t\t       a) HV:\n" +
-        "\t\t\t\t\t       a) LV:"
-        , "\n" + gtpData.terminalHV + "\n" + gtpData.terminalLV],
-
-      ["30.", "APPROXIMATE MASSES IN kg :\n" +
-        "\t    a) CORE & WINDING :\n" +
-        "\t    b) TANK FITTINGS & ACC. :\n" +
-        "\t    c) OIL :\n" +
-        "\t    d) TOTAL :"
-        , "\n" + gtpData.approxMassesCoreAndWinging + "\n" +
-        gtpData.approxMassesTankFittingAndAcc + "\n" +
-        gtpData.approxMassesOil + "\n" +
-        gtpData.approxMassesTotal],
-
-      ["31.", "APPROX QTY OF OIL REQUIRED FOR FIRST FILL:", gtpData.approxQtyOfOilForFirstFill],
-
-      ["32.", "APPROXIMATE OVERALL DIMENSIONS :\n" +
-        "\t    a) LENGTH\t\t\t   mm :\n" +
-        "\t    b) BREADTH\t\t\tmm :\n" +
-        "\t    c) HEIGHT\t\t\t    mm :",
-        "\n" + gtpData.approxOverallDimLength + "\n" + gtpData.approxOverallDimBreadth + "\n" + gtpData.approxOverallDimHeight],
-      ["33.", "DESPATCH  DETAILS :\n" +
-        "a) APPROX. MASS OF HEAVIEST PACK :\n" +
-        "b) APPROX. DIM OF LARGEST  PACK :"
-        , "\n" + gtpData.despatchDetailsMassOfHeaviestPack + "\n" + gtpData.despatchDetailsDimOfLargestPack],
-      ["34.", "UNTANKING  HEIGHT :", gtpData.unTankingHeight],
-      ["35.", "REFERENCE  STANDARDS :",
-        ""],
-      ["", "\t\t\t    a) TRANSFORMERS :", gtpData.refStandardsTransformer],
-      ["", "\t\t\t    b) OIL :", gtpData.refStandardsOil],
-      ["", "\t\t\t    c) BUSHING :", gtpData.refStandardsBushing],
-      ["", "\t\t\t    d) LOADING :", gtpData.refStandardsLoading]
-    ];
+    const { tableHead, tableBodyPart1, tableBodyPart2 } = getGtpTables();
 
     autoTable(doc, {
       startX: currentX,
@@ -2082,8 +2114,6 @@ const Files = () => {
 
   const generateLomPDF = () => {
     const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
-    const totalCost = tableRows.reduce((sum, row) => sum + Number(row.cost), 0);
-
     const pageWidth = doc.internal.pageSize.getWidth();
     const pageHeight = doc.internal.pageSize.getHeight();
     const outerMargin = 10;
@@ -2150,48 +2180,17 @@ const Files = () => {
         lineWidth: 0.25,
       },
       head: tableHead,
-      body: tableRows.slice(0, -1).map(row => [
-        row.index + 1,
-        row.description,
-        row.specification,
-        row.unit,
-        row.quantity,
-        row.rate,
-        row.cost
-      ]),
-      didDrawCell: function (data) {
-        const { doc, cell } = data;
-
-        if (cell.text && cell.text[0] === "Other Materials") {
-          doc.setFontSize(9);
-          doc.setFont("helvetica", "bold");
-          //doc.setFont("DejaVuSans", "normal");
-          doc.setTextColor(0, 0, 0);
-
-          const pageWidth = doc.internal.pageSize.getWidth();
-          const formattedCost = Number(totalCost).toLocaleString("en-IN");
-
-          const totalText = `Total Cost: Rs. ${formattedCost}/-`;
-          const totalTextWidth = doc.getTextWidth(totalText);
-          const totalTextX = pageWidth - totalTextWidth - 13;
-          const totalTextY = cell.y + 12;
-
-          doc.text(totalText, totalTextX, totalTextY);
-
-
-          const signatureText = "Authorized Signature: __________________";
-          const signatureTextWidth = doc.getTextWidth(signatureText);
-          const signatureTextX = 10;
-          const signatureTextY = totalTextY + 15;
-          doc.setFontSize(9);
-
-          doc.text(signatureText, signatureTextX, signatureTextY);
-        }
-      },
-
-
-
+      body: lomPdfRows(groupedLom),
+      columnStyles: { 6: { halign: "right" } },
+      rowPageBreak: "avoid",
     });
+    let signatureY = doc.lastAutoTable.finalY + 12;
+    if (signatureY > pageHeight - outerMargin) {
+      doc.addPage();
+      signatureY = 20;
+    }
+    doc.setFontSize(9);
+    doc.text("Authorized Signature: __________________", marginX, signatureY);
     const pdfBlobUrl = doc.output("bloburl");
     window.open(pdfBlobUrl, "_blank");
   }
@@ -2729,29 +2728,6 @@ const Files = () => {
     window.open(pdfBlobUrl, "_blank");
   };
 
-  const handleSaveThisDesign = () => {
-    console.log("lom selector:", lom);
-    console.log("twoWindings?.data?.designId:", twoWindings?.data?.designId);
-    const matchingDesign = design?.data?.data?.find(
-      (item) => item.designId == twoWindings?.data?.designId
-    );
-
-    if (!matchingDesign) {
-      return;
-    }
-
-    const payload = {
-      ...matchingDesign,
-    };
-
-    if (!isMultiWindingDesign) {
-      payload.lom = JSON.stringify(lom?.data);
-    }
-
-    console.log("entity payload:", payload);
-    actions.addEntity(payload, "design", true);
-  };
-
   const handleDownloadGlb = async () => {
     const designId = twoWindings?.data?.designId;
 
@@ -2877,79 +2853,36 @@ const Files = () => {
             </div>
           </Container>
           <Container bgColor={filesTheme.card} border={`1px solid ${filesTheme.border}`} className="files-card" padding="20px" borderRadius="5px">
-            <FlexContainer justify="space-between" align="center">
-              <TextTypo text="Details" fontSize="22px" fontWeight="600" fontColor={filesTheme.text} />
-              <div className="search-container files-search-container" style={{ width: "50%" }}>
-                <FaSearch className="search-icon" />
-                <input
-                  type="text"
-                  className="search-input files-search-input"
-                  placeholder="Search"
+            <Tabs
+              className="files-detail-tabs"
+              aria-label="Design details"
+              value={activeTab}
+              onChange={(_, value) => setSelectedTab(value)}
+            >
+              {detailTabs.map((name) => (
+                <Tab
+                  key={name}
+                  id={`files-tab-${name}`}
+                  aria-controls={`files-panel-${name}`}
+                  label={name}
+                  value={name}
                 />
-              </div>
-            </FlexContainer>
-
-            {accordions.map(({ key, title, content }) => (
-              <Container
-                key={key}
-                bgColor={openAccordions[key] ? filesTheme.card : filesTheme.cardSoft}
-                border={`0.5px solid ${filesTheme.border}`}
-                className={`files-card ${openAccordions[key] ? "" : "files-card-soft"}`}
-                padding="10px"
-                borderRadius="3px"
-                margin="20px 0px"
+              ))}
+            </Tabs>
+            {detailTabs.map((name) => (
+              <div
+                key={name}
+                role="tabpanel"
+                id={`files-panel-${name}`}
+                aria-labelledby={`files-tab-${name}`}
+                hidden={activeTab !== name}
+                tabIndex={0}
               >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    cursor: "pointer",
-                  }}
-                  onClick={() => toggleAccordion(key)}
-                >
-                  <h5 className="files-accordion-title">{title}</h5>
-                  <button
-                    type="button"
-                    className="files-accordion-toggle"
-                    style={{
-                      border: "none",
-                      background: "transparent",
-                      fontSize: "16px",
-                    }}
-                  >
-                    {openAccordions[key] ? (
-                      <IoIosArrowUp size={23} />
-                    ) : (
-                      <IoIosArrowDown size={23} />
-                    )}
-                  </button>
-                </div>
-                {openAccordions[key] && (
-                  <div style={{ marginTop: "10px", color: filesTheme.text }}>
-                    {content === "table" ? <LomTable /> : <p style={{ color: filesTheme.text }}>{content}</p>}
-                  </div>
-                )}
-              </Container>
+                {activeTab === name && name === "GTP" && renderGtpTable()}
+                {activeTab === name && name === "LOM" && renderLomTable()}
+                {activeTab === name && name === "CCC" && <p>Comprehensive cost calculations</p>}
+              </div>
             ))}
-            <BorderStyled borderColor={filesTheme.borderStrong} />
-            <FlexContainer justify="end" margin="20px 0px">
-              <OutlinedBtn
-                text="Discard"
-                borderRadius="5px"
-                padding="15px 30px"
-                fontColor={filesTheme.text}
-                borderColor={filesTheme.borderStrong}
-              />
-              <FilledBtn
-                text="Save this Design"
-                onClick={handleSaveThisDesign}
-                bgColor={filesTheme.buttonBg}
-                fontColor={filesTheme.buttonText}
-                borderRadius="5px"
-                padding="15px 30px"
-              />
-            </FlexContainer>
           </Container>
         </div>
         <div className="col-md-3 mt-3">

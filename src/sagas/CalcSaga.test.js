@@ -38,7 +38,7 @@ describe("addCalcData saga", () => {
         postApi,
         "/api/multiWdgCalculator/",
         action.jsonBody,
-        { "X-Skip-Auth": "true" },
+        {},
         {},
         "MULTI_WDG_SERVICE"
       )

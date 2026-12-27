@@ -1,0 +1,100 @@
+.subscriptions {
+  --sub-bg:#f4f6fa; --sub-panel:#fff; --sub-line:#dde3ed; --sub-ink:#17243a;
+  --sub-muted:#596981; --sub-accent:#3855ca; --sub-tint:#eef2ff;
+  min-height:100vh; background:var(--sub-bg); color:var(--sub-ink);
+  font:14px/1.45 "Jost", "Segoe UI", sans-serif;
+}
+.app-dark-mode .subscriptions {
+  color-scheme:dark; --sub-bg:#101926; --sub-panel:#192537; --sub-line:#34445a;
+  --sub-ink:#ebf2ff; --sub-muted:#b1c1d7; --sub-accent:#a5b9ff; --sub-tint:#253556;
+}
+.sub-page {max-width:1560px;margin:auto;padding:18px clamp(16px,3vw,48px) 32px}
+.sub-back,.sub-panel h2,.sub-toolbar,.sub-actions,.sub-panel button,.sub-history summary {display:flex;align-items:center;gap:9px}
+.sub-back {width:fit-content;color:var(--sub-muted);text-decoration:none;font-weight:500}
+.sub-back:hover {color:var(--sub-accent)}
+.sub-page h1 {font-size:clamp(23px,2vw,30px);font-weight:600;letter-spacing:-.5px;margin:6px 0 18px;color:inherit}
+.sub-notice {padding:12px 16px;margin-bottom:14px;border-radius:8px;background:var(--sub-tint)}
+.sub-columns {display:grid;grid-template-columns:minmax(0, 1fr) minmax(0, 2fr);gap:20px;align-items:start}
+.sub-panel {min-width:0;background:var(--sub-panel);border:1px solid var(--sub-line);border-radius:14px;box-shadow:0 3px 12px #23395808;overflow:hidden}
+.sub-panel h2 {font-size:18px;letter-spacing:-.2px;font-weight:600;margin:0;color:inherit}
+.sub-panel h2 svg {color:var(--sub-accent);flex:none;font-size:20px}
+.sub-create h2,.sub-toolbar {padding:12px 20px;min-height:60px}
+.sub-create h2 {border-bottom:1px solid var(--sub-line)}
+.sub-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:0;padding:20px}
+.sub-fields label {display:grid;gap:5px;min-width:0;font-weight:500;font-size:14px;color:inherit;margin:0}
+.sub-fields p,.sub-actions span,.sub-name small,.sub-history {font-size:13px;color:var(--sub-muted);margin:0}
+.sub-wide {grid-column:1/-1}
+.sub-panel input,.sub-panel select {box-sizing:border-box;width:100%;min-width:0;max-width:100%;height:39px;border-radius:7px;border:1px solid var(--sub-line);background:var(--sub-panel);color:var(--sub-ink);padding:0 10px;font:inherit;font-weight:400}
+.sub-panel :is(input,select,button,summary):focus-visible {outline:2px solid var(--sub-accent);outline-offset:-2px}
+.sub-panel button {font:inherit;font-weight:500;border:0;background:none;color:inherit;cursor:pointer}
+.sub-panel button:disabled {opacity:.6;cursor:wait}
+.sub-actions {flex-wrap:wrap;gap:10px}
+.sub-create .sub-actions {margin-top:4px}
+.sub-actions span {flex:1 1 155px}
+.sub-actions button {padding:9px 15px;border-radius:7px;justify-content:center}
+.sub-actions .sub-primary {background:#3855ca;color:white}
+.sub-primary:hover {background:#2c43aa}
+.sub-actions .sub-block {color:#c13647;background:#fff4f5;border:1px solid #f3c3c9}
+.sub-block:hover {background:#ffe5e8}
+.sub-toolbar {justify-content:space-between}
+.sub-count {background:var(--sub-tint);color:var(--sub-accent);border-radius:12px;padding:2px 9px;font-size:13px}
+.sub-toolbar .sub-refresh {padding:8px;border-radius:7px;color:var(--sub-muted);font-size:16px}
+.sub-refresh:hover,.sub-summary:hover {background:var(--sub-bg)}
+.sub-search {position:relative;margin:0 20px 14px}
+.sub-search svg {position:absolute;top:12px;left:12px;color:var(--sub-muted)}
+.sub-search input {padding-left:36px;background:var(--sub-bg)}
+.sub-list {max-height:max(360px,calc(100dvh - 246px));overflow-y:auto;border-top:1px solid var(--sub-line);overflow-wrap:anywhere}
+.sub-list>p {margin:0;padding:32px 16px;color:var(--sub-muted);text-align:center}
+.sub-record+.sub-record {border-top:1px solid var(--sub-line)}
+.sub-panel .sub-summary {width:100%;text-align:left;padding:14px 20px;gap:12px}
+.sub-summary>svg {flex:none;color:var(--sub-muted);font-size:17px}
+.sub-summary[aria-expanded=true]>svg,.sub-history[open] summary svg:last-child {transform:rotate(180deg)}
+.sub-name {flex:1;min-width:0;display:grid;gap:2px}
+.sub-name strong {font-size:16px;font-weight:600}
+.sub-badge {max-width:44%;font-size:12px;font-weight:600;padding:4px 10px;border-radius:14px;background:#fff3d6;color:#855008;text-align:center}
+.sub-badge[data-state=ACTIVE] {background:#dcf7ec;color:#0a694b}
+.sub-badge:is([data-state=BLOCKED],[data-state=EXPIRED]) {background:#ffeaee;color:#ab3041}
+.sub-body {padding:0 20px 14px}
+.sub-create {container-type:inline-size}
+.sub-create .sub-fields {padding:18px;column-gap:12px}
+.sub-period {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;background:var(--sub-bg);padding:12px 16px;margin:14px 0;border-radius:8px}
+.sub-period dt {font-weight:400;font-size:13px;color:var(--sub-muted)}
+.sub-period dd {margin:2px 0 0;font-weight:600}
+.sub-default-actions {margin-bottom:14px}
+@container (max-width:350px) {
+  .sub-create .sub-fields {grid-template-columns:minmax(0,1fr);padding:14px}
+}
+@media(max-width:660px) {
+  .sub-period {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.sub-renew {padding:0 0 14px;gap:10px;grid-template-columns:repeat(auto-fit,minmax(137px,1fr))}
+.sub-renew input {height:36px}
+.sub-history {border-top:1px solid var(--sub-line);padding-top:10px}
+.sub-history summary {cursor:pointer;font-weight:500;width:fit-content}
+.sub-history summary::-webkit-details-marker {display:none}
+.sub-history>div {display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.sub-history time {font-variant-numeric:tabular-nums}
+@media(max-width:940px) {
+  .sub-columns {grid-template-columns:minmax(0,1fr)}
+  .sub-list {max-height:none}
+}
+@media(max-width:500px) {
+  .sub-page {padding:14px 10px}
+  .sub-fields {grid-template-columns:minmax(0,1fr)}
+  .sub-create .sub-fields {padding:14px}
+  .sub-create h2,.sub-toolbar,.sub-panel .sub-summary {padding:12px 14px}
+  .sub-panel h2 {font-size:16px}
+  .sub-search {margin-inline:14px}
+  .sub-body {padding-inline:14px}
+}
+
+.sub-fields.sub-removal {
+  border: 1px solid #df858e;
+  border-radius: 8px;
+  padding: 14px;
+  margin-bottom: 14px;
+  overflow-wrap: anywhere;
+}
+.sub-removal p { line-height: 1.5; }
+.sub-actions .sub-remove { background: #b42334; color: white; }
+.sub-actions .sub-remove:disabled { opacity: .55; cursor: not-allowed; }

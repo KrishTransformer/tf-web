@@ -36,7 +36,7 @@ function* triggerSignIn(payload) {
 			);
 		if (response && response.status >= 200 && response.status < 300 && !response?.data?.error) {
 			yield put(signInFullfiled(response.data));
-			yield put(fetchEntity("lomMaterial", `offset=0&size=100&sortAttribute=createdAt&sortOrder=ASC`));
+			if (response.data.accountStatus === "ACTIVE") yield put(fetchEntity("lomMaterial", `offset=0&size=100&sortAttribute=createdAt&sortOrder=ASC`));
 		} else {
 			yield put(signInFailed(response?.data));
 		}

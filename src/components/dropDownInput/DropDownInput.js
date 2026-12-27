@@ -36,6 +36,7 @@ const DropDownInput = ({
         <input
           type="text"
           className="input-field-dd"
+          aria-label={label}
           value={inputValue}
           onChange={handleInputChange}
         />

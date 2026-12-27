@@ -96,7 +96,10 @@ instance.interceptors.response.use(
     const isBearerRequest =
       typeof authorizationHeader === "string" && authorizationHeader.startsWith("Bearer ");
 
-    if (error.response && [401, 403].includes(error.response.status) && isBearerRequest) {
+    if (error.response?.status === 403 && isBearerRequest && !originalRequest.url.endsWith("/auth/access")) {
+      window.dispatchEvent(new Event("access-denied"));
+    }
+    if (error.response && error.response.status === 401 && isBearerRequest) {
       if (originalRequest?._retryAfterRefresh) {
         expireSession();
         return Promise.reject(error);
@@ -109,7 +112,11 @@ instance.interceptors.response.use(
         originalRequest.headers.Authorization = `Bearer ${refreshedIdToken}`;
         return instance(originalRequest);
       } catch (refreshError) {
-        expireSession();
+        // A transient failure or an access denial does not invalidate the session.
+        const status = refreshError.response?.status;
+        if (status === 403 && !originalRequest.url.endsWith("/auth/access")) window.dispatchEvent(new Event("access-denied"));
+        else if (!refreshError.isAxiosError || status === 401 || status === 400) expireSession();
+        return Promise.reject(refreshError);
       }
     }
     return Promise.reject(error);
@@ -125,7 +132,7 @@ export const commonService = {
     API_URL: "https://tf-common-service.trafointel.com/tf/api/" + fullUrl,
   },
   local: {
-    API_URL: "https://tf-common-service.trafointel.com/tf/api/design.trafointel.com",
+    API_URL: process.env.REACT_APP_COMMON_API_URL || "https://tf-common-service.trafointel.com/tf/api/design.trafointel.com",
   },
 };
 
@@ -153,7 +160,7 @@ export const multiWdgService = {
     API_URL: "https://multiwdg-backend.trafointel.com",
   },
   local: {
-    API_URL: "https://multiwdg-backend.trafointel.com",
+    API_URL: process.env.REACT_APP_MULTI_WDG_API_URL || "https://multiwdg-backend.trafointel.com",
   },
 };
 

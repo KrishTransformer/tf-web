@@ -187,15 +187,6 @@ const Login = () => {
           <NavLink to="/forgotPassword" className="signin-subtext1">
             Forgot Password?
           </NavLink>
-          <div className="auth-link-group d-flex align-items-center">
-            <h6 className="signin-subtext mb-0">Not Registered? &nbsp;</h6>
-            <span
-              className="signin-subtext1 signin-subtext-disabled"
-              aria-disabled="true"
-            >
-              Sign Up
-            </span>
-          </div>
         </div>
       </CustomCard>
     </div>

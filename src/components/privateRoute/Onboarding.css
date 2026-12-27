@@ -1,0 +1,30 @@
+.onboarding {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  background: #eef5f5;
+  color: #162f3d;
+  padding: clamp(12px, 4vw, 52px);
+}
+.onboarding article {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 720px);
+  max-height: 90dvh;
+  border: 1px solid #d0dfe0;
+  border-radius: 18px;
+  background: white;
+  box-shadow: 0 18px 54px #163a4012;
+  overflow: auto;
+}
+.onboarding :is(header, section, footer) { padding: 22px clamp(16px, 4vw, 36px); }
+.onboarding section { overflow-y: auto; min-height: 100px; border-block: 1px solid #dce6e7; }
+.onboarding-step { font-weight: 700; color: #086c64; font-size: .85rem; }
+.onboarding h1 { font-size: 1.8rem; margin: 10px 0; }
+.onboarding h2 { font-size: 1.06rem; font-weight: 650; }
+.onboarding p { color: #405864; line-height: 1.6; margin: 0; }
+.onboarding section div + div { margin-top: 20px; }
+.onboarding footer div { display: flex; flex-wrap: wrap; gap: 10px; }
+.onboarding footer p { margin-bottom: 12px; }
+.onboarding .btn-link { color: #225653; margin-right: auto; }
+.onboarding .btn-primary { background: #086c64; border-color: #086c64; padding-inline: 24px; }

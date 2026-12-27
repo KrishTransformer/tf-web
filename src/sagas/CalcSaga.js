@@ -37,7 +37,7 @@ export function* addCalcData({ jsonBody, calcName, bodyType, id, metadata }) {
           postApi,
           MULTI_WDG_CALCULATOR_PATH,
           jsonBody,
-          { "X-Skip-Auth": "true" },
+          {},
           {},
           MULTI_WDG_SERVICE
         )
